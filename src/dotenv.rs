@@ -98,6 +98,7 @@ impl<'a> Iterator for Iter<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         while !self.input.is_empty() {
+            let line_start = self.input;
             match parse(&mut self.input) {
                 Ok(Some((key, value))) => {
                     let resolved = self.resolve(value);
@@ -108,12 +109,32 @@ impl<'a> Iterator for Iter<'a> {
                     // comment or blank line, continue
                 }
                 Err(_) => {
-                    // parse error
-                    break;
+                    // Skip only the invalid line (starting from line_start, in case
+                    // the parser consumed further ahead before failing) and continue.
+                    if let Some(pos) = line_start.find('\n') {
+                        self.input = &line_start[pos + 1..];
+                    } else {
+                        self.input = "";
+                    }
                 }
             }
         }
 
         None
+    }
+}
+
+#[cfg(test)]
+mod invalid_line_tests {
+    use super::Dotenv;
+
+    #[test]
+    fn skips_invalid_lines_and_parses_subsequent_valid_entries() {
+        let content = "A=foo bar\nB=\"notenough\nC='toomany''\nD=valid\nexport NOT_SET\nE=valid\n";
+        let dotenv = Dotenv::new(content.to_string());
+        let entries: Vec<(&str, String)> = dotenv.iter().collect();
+        assert!(entries.contains(&("A", "foo bar".to_string())));
+        assert!(entries.contains(&("D", "valid".to_string())));
+        assert!(entries.contains(&("E", "valid".to_string())));
     }
 }
